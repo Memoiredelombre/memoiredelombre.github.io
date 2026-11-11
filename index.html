@@ -994,7 +994,6 @@
   #lightbox img.zoomed{max-width:none; max-height:none; cursor:zoom-out;}
   #lightbox .close-btn{position:absolute; top:22px; right:26px; width:36px; height:36px; display:flex; align-items:center; justify-content:center; color:#fff; cursor:pointer; background:rgba(255,255,255,.1); border-radius:50%; border:none; line-height:1; z-index:2;}
   #lightbox .close-btn svg{width:18px; height:18px;}
-  #lightbox .zoom-hint{position:absolute; bottom:18px; left:50%; transform:translateX(-50%); color:rgba(255,255,255,.7); font-size:11.5px; z-index:2;}
   #lightbox .lb-nav{position:absolute; top:50%; transform:translateY(-50%); width:48px; height:48px; border-radius:50%; background:rgba(255,255,255,.12); color:#fff; border:none; cursor:pointer; z-index:2; display:flex; align-items:center; justify-content:center; line-height:1; padding:0;}
   /* Flèches en SVG (plutôt que les caractères ‹ › dont le rendu texte
      n'est pas centré optiquement dans le cercle selon la police) :
@@ -1657,7 +1656,6 @@ try{
   <img id="lightboxImg" src="" onclick="toggleZoom(event)">
   <button id="lightboxNext" class="lb-nav next" onclick="event.stopPropagation(); lightboxNav(1)" aria-label="Photo suivante"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></button>
   <div id="lightboxCounter" class="lb-counter"></div>
-  <div class="zoom-hint">Cliquer sur la photo pour voir en taille réelle</div>
 </div>
 
 <!-- Export PDF (Paramètres) : conteneur invisible à l'écran, rempli juste
@@ -5909,7 +5907,12 @@ refreshAuthState().then(()=> loadAll()).then(()=> initFranceMap());
   // Ordre courant conservé entre deux rendus (persiste tant que la page
   // n'est pas rechargée), pour que revenir sur l'onglet Galerie ne
   // remélange jamais tout seul l'agencement choisi par "Mélanger".
+  // Tant que "Mélanger" n'a pas été utilisé (currentOrder = null), la
+  // galerie est triée par ordre alphabétique des titres.
   let currentOrder = null;
+  // Comparaison alphabétique en français : sans tenir compte des accents ni de la casse,
+  // et avec les nombres dans l'ordre naturel (« Insigne 2 » avant « Insigne 10 »).
+  const alpha = new Intl.Collator('fr', { numeric:true, sensitivity:'base' });
 
   // Mélange Fisher-Yates in place.
   function shuffle(arr){
@@ -5960,14 +5963,20 @@ refreshAuthState().then(()=> loadAll()).then(()=> initFranceMap());
     const fresh = buildEntries();
     if(forceShuffle){
       currentOrder = shuffle(fresh);
+      renderEntries(currentOrder);
     } else if(currentOrder){
       const rank = new Map(currentOrder.map((e,i)=>[e.uid,i]));
       fresh.sort((a,b) => (rank.has(a.uid) ? rank.get(a.uid) : Infinity) - (rank.has(b.uid) ? rank.get(b.uid) : Infinity));
       currentOrder = fresh;
+      renderEntries(currentOrder);
     } else {
-      currentOrder = fresh; // premier rendu : ordre stable de la collection
+      // Ordre par défaut : alphabétique sur le titre (à titre égal, par identifiant public
+      // pour que l'ordre reste stable). Un objet ajouté se place à sa place alphabétique.
+      const objById = new Map((typeof ALL_OBJETS !== 'undefined' ? ALL_OBJETS : []).map(o => [o.uid, o]));
+      fresh.sort((a,b) => alpha.compare(a.titre || '', b.titre || '')
+        || alpha.compare((objById.get(a.uid) || {}).id_public || '', (objById.get(b.uid) || {}).id_public || ''));
+      renderEntries(fresh);
     }
-    renderEntries(currentOrder);
   }
 
   // Clic sur une tuile -> fiche complète de l'objet (même navigation que
