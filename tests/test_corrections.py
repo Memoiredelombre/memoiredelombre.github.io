@@ -220,6 +220,61 @@ async def main():
         check("défilement : aucune erreur JavaScript", not derrs, str(derrs))
         await dpage.close()
 
+        # ---- 7. Galerie : ordre alphabétique ; photo agrandie sans texte d'aide ----
+        gpage = await browser.new_page(viewport={"width": 1440, "height": 900})
+        gerrs = []
+        gpage.on("pageerror", lambda e: gerrs.append(str(e)))
+        await gpage.goto(f"file://{PREVIEW}")
+        await gpage.wait_for_timeout(1000)
+        if await gpage.locator("#loginCancelBtn").is_visible():
+            await gpage.click("#loginCancelBtn")
+        await gpage.wait_for_timeout(500)
+        await gpage.evaluate("""() => {
+            const titres = ['Zèbre', 'émail Croix', 'Brassard FFI 10', 'Brassard FFI 2', 'Alpha', 'Écusson', 'insigne a', 'Insigne B'];
+            ALL_OBJETS.forEach((o, i) => { o.titre = i < titres.length ? titres[i] : 'Objet ' + String(i).padStart(2, '0'); });
+        }""")
+        await gpage.click('nav.tabs button[data-view="galerie"]')
+        await gpage.wait_for_timeout(600)
+        caps = await gpage.evaluate("() => [...document.querySelectorAll('#igGallery .ig-tile-caption')].map(e => e.textContent)")
+        attendu = ['Alpha', 'Brassard FFI 2', 'Brassard FFI 10', 'Écusson', 'émail Croix', 'insigne a', 'Insigne B']
+        check("galerie : ordre alphabétique (sans tenir compte des accents ni de la casse, nombres dans l'ordre)",
+              caps[:7] == attendu and caps[-1] == 'Zèbre', str(caps[:9]))
+        check("galerie : toutes les photos sont présentes", len(caps) == 30, str(len(caps)))
+        # un objet ajouté se place à sa place alphabétique
+        await gpage.evaluate("""() => {
+            ALL_OBJETS.push(Object.assign({}, ALL_OBJETS[0], {uid: 'nouveau-1', id_public: 'ZZZ-1', titre: 'Aaa nouvel objet'}));
+            PHOTOS_BY_OBJET['nouveau-1'] = [{id: 'pn', storage_path: 'x/recto.webp', label: 'Recto'}];
+            switchView('dashboard');
+        }""")
+        await gpage.click('nav.tabs button[data-view="galerie"]')
+        await gpage.wait_for_timeout(500)
+        caps = await gpage.evaluate("() => [...document.querySelectorAll('#igGallery .ig-tile-caption')].map(e => e.textContent)")
+        check("galerie : un objet ajouté prend sa place alphabétique (et non la fin)", caps[0] == 'Aaa nouvel objet' and caps[1] == 'Alpha', str(caps[:3]))
+        # « Mélanger » donne un autre ordre, avec les mêmes objets
+        avant = sorted(caps)
+        await gpage.click("#galerieShuffleBtn")
+        await gpage.wait_for_timeout(300)
+        melange = await gpage.evaluate("() => [...document.querySelectorAll('#igGallery .ig-tile-caption')].map(e => e.textContent)")
+        check("galerie : « Mélanger » garde les mêmes photos", sorted(melange) == avant)
+        # photo agrandie : aucun texte d'aide par-dessus
+        await gpage.evaluate("() => showFiche(ALL_OBJETS[0].uid)")
+        await gpage.wait_for_timeout(500)
+        await gpage.evaluate("""() => {
+            LIGHTBOX_PHOTOS = [{label: 'Recto', url: 'data:image/gif;base64,R0lGODlhAQABAAAAACw='}];
+            LIGHTBOX_INDEX = 0;
+            document.getElementById('lightbox').classList.add('active');
+            showLightboxImage();
+        }""")
+        await gpage.wait_for_timeout(300)
+        texte = await gpage.evaluate("() => document.getElementById('lightbox').innerText")
+        check("photo agrandie : plus de texte « Cliquer sur la photo pour voir en taille réelle »",
+              "taille réelle" not in texte and await gpage.evaluate("() => !document.querySelector('#lightbox .zoom-hint')"), repr(texte))
+        await gpage.evaluate("() => toggleZoom({stopPropagation(){}})")
+        texte = await gpage.evaluate("() => document.getElementById('lightbox').innerText")
+        check("photo en taille réelle : toujours aucun texte d'aide", "taille réelle" not in texte, repr(texte))
+        check("galerie / photo agrandie : aucune erreur JavaScript", not gerrs, str(gerrs))
+        await gpage.close()
+
         await browser.close()
     if FAILURES:
         print(f"\n{len(FAILURES)} échec(s) :", *FAILURES, sep="\n - ")
