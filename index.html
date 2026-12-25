@@ -2577,9 +2577,9 @@ function renderTypeDonut(){
   `;
 }
 
-// Bloc "Derniers ajoutés" du dashboard (20 objets les plus récents).
+// Bloc "Derniers ajoutés" du dashboard (les 100 objets les plus récents ; la liste défile).
 function renderDerniersAjoutes(){
-  const sorted = [...ALL_OBJETS].filter(o=>o.created_at).sort((a,b)=> new Date(b.created_at)-new Date(a.created_at)).slice(0,20);
+  const sorted = [...ALL_OBJETS].filter(o=>o.created_at).sort((a,b)=> new Date(b.created_at)-new Date(a.created_at)).slice(0,100);
   document.getElementById('derniersList').innerHTML = sorted.map(o=>{
     const shots = PHOTOS_BY_OBJET[o.uid] || [];
     const recto = shots.find(s=>s.label==='Recto') || shots[0];
