@@ -2126,16 +2126,31 @@ function generateThumbBlob(sourceBlob, maxDim, quality){
 // Chargement des données : source différente selon le rôle
 // (table "objets" complète pour l'admin, vue "objets_public" pour l'invité)
 // ============================================================
+// Supabase ne renvoie que 1 000 lignes au maximum par demande : on enchaîne
+// les demandes jusqu'à avoir tout reçu (invisible à l'écran). Le tri doit se
+// terminer par une colonne unique, pour ne rien sauter ni doubler entre deux lots.
+async function fetchAllRows(table, orderBy){
+  let rows = [];
+  for(;;){
+    let query = sb.from(table).select('*', { count: 'exact' });
+    orderBy.forEach(([column, options]) => { query = query.order(column, options); });
+    const { data, error, count } = await query.range(rows.length, rows.length + 999);
+    if(error) return { data: null, error };
+    rows = rows.concat(data || []);
+    if(!data || data.length === 0 || (count !== null && rows.length >= count)) return { data: rows, error: null };
+  }
+}
+
 async function loadAll(){
   const source = IS_ADMIN ? 'objets' : 'objets_public';
-  const { data: objets, error } = await sb.from(source).select('*').order('id_public');
+  const { data: objets, error } = await fetchAllRows(source, [['id_public'], ['uid']]);
   if(error){
     document.getElementById('catalogueGrid').innerHTML = `<div class="state-msg">Erreur de connexion à la base : ${error.message}</div>`;
     return;
   }
   ALL_OBJETS = objets || [];
 
-  const { data: photos, error: photosError } = await sb.from('photos').select('*');
+  const { data: photos, error: photosError } = await fetchAllRows('photos', [['created_at'], ['id']]);
   if(photosError){
     // Erreur non bloquante : la collection reste consultable sans les photos,
     // mais l'utilisateur doit être prévenu (avant ce correctif, l'échec était
@@ -3653,7 +3668,7 @@ async function handleAddExtraPhoto(event, uid){
 }
 
 async function refreshPhotosCache(){
-  const { data: photos, error } = await sb.from('photos').select('*');
+  const { data: photos, error } = await fetchAllRows('photos', [['created_at'], ['id']]);
   if(error){
     console.error('Erreur chargement photos:', error);
     if(typeof showToast === 'function') showToast('Les photos n\'ont pas pu être rechargées : ' + error.message, 'error');
@@ -6122,7 +6137,7 @@ async function loadWishlist(){
   const grid = document.getElementById('wishlistGrid');
   if(grid) grid.innerHTML = '<div class="state-msg">Chargement…</div>';
   const [wishResult] = await Promise.all([
-    sb.from('wishlist').select().order('created_at', { ascending:false }),
+    fetchAllRows('wishlist', [['created_at', { ascending:false }], ['id']]),
     refreshWishPhotosCache()
   ]);
   const { data, error } = wishResult;
@@ -6577,7 +6592,7 @@ function openWishForm(w){
 let WISHLIST_PHOTOS_BY_ID = {};
 
 async function refreshWishPhotosCache(){
-  const { data: photos, error } = await sb.from('wishlist_photos').select('*');
+  const { data: photos, error } = await fetchAllRows('wishlist_photos', [['created_at'], ['id']]);
   if(error){
     console.error('Erreur chargement photos souhaits:', error);
     if(typeof showToast === 'function') showToast('Les photos des souhaits n\'ont pas pu être rechargées : ' + error.message, 'error');
